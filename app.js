@@ -27,6 +27,7 @@
     restartArmed: false,
     revealed: true,
     mode: "voice",
+    frame: "call",
   };
 
   var carried = false;
@@ -180,6 +181,7 @@
     state.mode = mode;
     state.screen = "play";
     state.revealed = mode !== "voice";
+    state.frame = "call";
     state.restartArmed = false;
     commit();
     if (mode === "voice") conductor.start(true);
@@ -193,9 +195,15 @@
     state.mode = usesVoice() ? "manual" : "voice";
     state.screen = "play";
     state.revealed = true;
+    state.frame = "call";
     state.restartArmed = false;
     commit();
     if (usesVoice()) conductor.start(false);
+  }
+
+  function showsHandNow() {
+    var question = current();
+    return !!(question && J.showsHand(question.command));
   }
 
   function goNext(fromClock) {
@@ -206,20 +214,33 @@
       conductor.rewind();
       return;
     }
+    if (!usesVoice() && !fromClock && showsHandNow() && state.frame !== "show") {
+      state.frame = "show";
+      commit();
+      return;
+    }
     if (state.index < state.questions.length - 1) state.index += 1;
     else {
       state.questions.push(makeQuestion());
       state.index += 1;
     }
     state.revealed = true;
+    if (!usesVoice()) state.frame = "call";
     commit();
     if (usesVoice() && !fromClock) conductor.rewind();
   }
 
   function goPrev() {
-    if (state.screen !== "play" || state.index === 0) return;
+    if (state.screen !== "play") return;
+    if (!usesVoice() && state.frame === "show") {
+      state.frame = "call";
+      commit();
+      return;
+    }
+    if (state.index === 0) return;
     state.index -= 1;
     state.revealed = true;
+    if (!usesVoice()) state.frame = showsHandNow() ? "show" : "call";
     commit();
     if (usesVoice() && conductor.isRunning()) conductor.rewind();
   }
@@ -281,6 +302,7 @@
     state.switchedToWin = false;
     state.screen = "title";
     state.revealed = true;
+    state.frame = "call";
     state.restartArmed = false;
     render();
   }
@@ -311,7 +333,7 @@
   function render() {
     var question = current();
     document.body.dataset.screen = state.screen;
-    if (question && J.showsHand(question.command) && (state.screen === "pause" || (state.screen === "play" && !usesVoice()))) {
+    if (question && J.showsHand(question.command) && (state.screen === "pause" || (state.screen === "play" && !usesVoice() && state.frame === "show"))) {
       document.body.dataset.hand = question.hand;
     } else {
       delete document.body.dataset.hand;
@@ -371,7 +393,7 @@
           framedHand("paper") +
         "</div>" +
         '<p class="lede">相手の手に、指示どおり出せ</p>' +
-        '<p class="sub">声は4拍子。手動はクリックで送る</p>' +
+        '<p class="sub">声は4拍子。手動は指示の次に手</p>' +
         '<div class="actions">' +
           '<button class="btn-primary" type="button" data-action="start-voice">声ではじめる</button>' +
           '<button class="btn-ghost" type="button" data-action="start-manual">手動ではじめる</button>' +
@@ -390,7 +412,7 @@
     var command = J.COMMANDS[question.command];
     var hideNumber = J.hidesNumber(question.command);
     var awaitsHand = J.showsHand(question.command);
-    var handNow = awaitsHand && !usesVoice();
+    var handNow = awaitsHand && !usesVoice() && state.frame === "show";
     return (
       '<section class="screen play' + (awaitsHand ? "" : " play-solo") + '">' +
         '<header class="topbar">' +
@@ -632,6 +654,7 @@
         lateBag: state.lateBag,
         switchedToWin: state.switchedToWin,
         mode: state.mode,
+        frame: state.frame,
       }));
     } catch (e) { /* ignore */ }
   }
@@ -651,6 +674,7 @@
       state.lateBag = Array.isArray(data.lateBag) ? data.lateBag : [];
       state.switchedToWin = data.switchedToWin === true;
       state.mode = data.mode === "manual" ? "manual" : "voice";
+      state.frame = data.frame === "show" ? "show" : "call";
       state.screen = data.questions.length && knownScreen(data.screen) ? data.screen : "title";
       if (state.questions.length === 0) state.screen = "title";
     } catch (e) { /* ignore */ }
